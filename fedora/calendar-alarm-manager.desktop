@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Calendar Alarm Manager
+Comment=Review and manage scheduled calendar alarms
+Exec=/home/jason/Documents/git/alarm-clock/fedora/venv/bin/python /home/jason/Documents/git/alarm-clock/fedora/alarm_manager/manager.py
+Path=/home/jason/Documents/git/alarm-clock/fedora
+Icon=alarm-symbolic
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupNotify=true

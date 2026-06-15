@@ -1,0 +1,7 @@
+credentials/
+.env
+*.pyc
+__pycache__/
+venv/
+state.db
+*.log

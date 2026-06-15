@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p /home/jason/Documents/git/alarm-clock/fedora/alarm_daemon \\\\ *)",
+      "Bash(python3 -m venv venv)",
+      "Bash(venv/bin/pip install *)",
+      "Bash(/home/jason/Documents/git/alarm-clock/fedora/venv/bin/python -c \"import config; print\\(config.ALARM_LEAD_TIME_MINUTES\\)\")",
+      "Bash(venv/bin/python test_calendar.py)",
+      "Bash(venv/bin/python -c \"from dateutil import parser; print\\('ok'\\)\")",
+      "Bash(venv/bin/python test_state_db.py)",
+      "Bash(venv/bin/python test_scheduler.py)",
+      "Bash(systemctl --user list-timers --no-pager)",
+      "Read(//usr/**)",
+      "Read(//usr/bin/**)",
+      "Bash(rpm -q systemd)",
+      "Bash(chmod +x /home/jason/Documents/git/alarm-clock/fedora/scripts/install.sh)"
+    ],
+    "additionalDirectories": [
+      "/home/jason/Documents/git/alarm-clock/fedora"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Google Calendar Alarm Daemon
+After=network-online.target graphical-session.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/home/jason/Documents/git/alarm-clock/fedora/venv/bin/python \
+    /home/jason/Documents/git/alarm-clock/fedora/alarm_daemon/main.py
+WorkingDirectory=/home/jason/Documents/git/alarm-clock/fedora
+Restart=on-failure
+RestartSec=30
+Environment=DISPLAY=:0
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+
+[Install]
+WantedBy=default.target
