@@ -24,8 +24,10 @@ CREATE_HISTORY = """
 CREATE TABLE IF NOT EXISTS alarm_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id TEXT NOT NULL,
+    title TEXT,
     action TEXT NOT NULL,
     snooze_minutes INTEGER,
+    start_dt TEXT,
     actioned_at TEXT NOT NULL
 );
 """
@@ -39,7 +41,19 @@ class StateDB:
             conn.execute(CREATE_SCHEDULED)
             conn.execute(CREATE_HISTORY)
             conn.commit()
+        self._migrate()
         log.debug(f"StateDB initialised at {self._path}")
+
+    def _migrate(self) -> None:
+        """Add columns introduced after initial schema without dropping existing data."""
+        with sqlite3.connect(self._path) as conn:
+            for col, typedef in [("start_dt", "TEXT"), ("title", "TEXT")]:
+                try:
+                    conn.execute(f"ALTER TABLE alarm_history ADD COLUMN {col} {typedef}")
+                    conn.commit()
+                    log.debug(f"Migrated alarm_history: added {col} column")
+                except sqlite3.OperationalError:
+                    pass  # Column already exists
 
     def is_scheduled(self, event_id: str) -> bool:
         with sqlite3.connect(self._path) as conn:
@@ -98,15 +112,25 @@ class StateDB:
             ).fetchone()
         return row is not None
 
-    def log_action(self, event_id: str, action: str, snooze_minutes: int = None) -> None:
+    def log_action(
+        self,
+        event_id: str,
+        action: str,
+        snooze_minutes: int = None,
+        start_dt: datetime = None,
+        title: str = None,
+    ) -> None:
         with sqlite3.connect(self._path) as conn:
             conn.execute(
-                """INSERT INTO alarm_history (event_id, action, snooze_minutes, actioned_at)
-                   VALUES (?, ?, ?, ?)""",
+                """INSERT INTO alarm_history
+                   (event_id, title, action, snooze_minutes, start_dt, actioned_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 (
                     event_id,
+                    title,
                     action,
                     snooze_minutes,
+                    start_dt.isoformat() if start_dt else None,
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )

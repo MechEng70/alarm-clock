@@ -25,17 +25,9 @@ RANGES = [
 ]
 
 APP_CSS = b"""
-.alarm-scheduled {
-    color: #33d17a;
-    font-weight: bold;
-}
-.alarm-cancelled {
-    color: #e5a50a;
-    font-weight: bold;
-}
-.alarm-past {
-    opacity: 0.45;
-}
+.alarm-scheduled { color: #33d17a; font-weight: bold; }
+.alarm-cancelled  { color: #e5a50a; font-weight: bold; }
+.alarm-past       { opacity: 0.45; }
 """
 
 
@@ -59,7 +51,7 @@ def _minutes_until_end_of_day(offset_days: int) -> int:
 
 def _minutes_until_end_of_work_week() -> int:
     now = datetime.now().astimezone()
-    weekday = now.weekday()  # 0=Mon … 4=Fri … 6=Sun
+    weekday = now.weekday()
     days_until_friday = (4 - weekday) if weekday <= 4 else (4 + 7 - weekday)
     target = (now + timedelta(days=days_until_friday)).replace(
         hour=23, minute=59, second=59, microsecond=0
@@ -80,7 +72,27 @@ def _event_status(event: CalendarEvent) -> str:
     return "pending"
 
 
-# ── Row builder ───────────────────────────────────────────────────────────────
+# ── ListBox helpers ───────────────────────────────────────────────────────────
+
+def _clear(listbox: Gtk.ListBox) -> None:
+    row = listbox.get_row_at_index(0)
+    while row is not None:
+        listbox.remove(row)
+        row = listbox.get_row_at_index(0)
+
+
+def _placeholder(text: str) -> Gtk.ListBoxRow:
+    row = Gtk.ListBoxRow()
+    row.set_selectable(False)
+    lbl = Gtk.Label(label=text)
+    lbl.set_margin_top(48)
+    lbl.set_margin_bottom(48)
+    lbl.set_opacity(0.5)
+    row.set_child(lbl)
+    return row
+
+
+# ── Events tab ────────────────────────────────────────────────────────────────
 
 def build_event_row(event: CalendarEvent, status: str, refresh_cb) -> Gtk.ListBoxRow:
     row = Gtk.ListBoxRow()
@@ -115,6 +127,8 @@ def build_event_row(event: CalendarEvent, status: str, refresh_cb) -> Gtk.ListBo
     cal_lbl = Gtk.Label(label=event.calendar_id)
     cal_lbl.set_xalign(0)
     cal_lbl.set_opacity(0.5)
+    cal_lbl.set_ellipsize(3)
+    cal_lbl.set_max_width_chars(50)
     info.append(cal_lbl)
 
     outer.append(info)
@@ -130,23 +144,18 @@ def build_event_row(event: CalendarEvent, status: str, refresh_cb) -> Gtk.ListBo
             datetime.fromisoformat(record["alarm_fire_dt"]).astimezone()
             if record else None
         )
-        badge = Gtk.Label(label=f"Alarm at {alarm_dt.strftime('%-I:%M %p')}" if alarm_dt else "Scheduled")
+        badge = Gtk.Label(
+            label=f"Alarm at {alarm_dt.strftime('%-I:%M %p')}" if alarm_dt else "Scheduled"
+        )
         badge.add_css_class("alarm-scheduled")
         badge.set_valign(Gtk.Align.CENTER)
         outer.append(badge)
-
-    elif status == "suppressed":
-        badge = Gtk.Label(label="Cancelled")
-        badge.add_css_class("alarm-cancelled")
-        badge.set_valign(Gtk.Align.CENTER)
-        outer.append(badge)
-
     elif status == "past":
         badge = Gtk.Label(label="Past")
         badge.set_valign(Gtk.Align.CENTER)
         outer.append(badge)
 
-    # Actions
+    # Actions for scheduled and pending
     if status in ("scheduled", "pending"):
         sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         sep.set_margin_top(4)
@@ -190,11 +199,10 @@ def build_event_row(event: CalendarEvent, status: str, refresh_cb) -> Gtk.ListBo
         sep2.set_margin_bottom(4)
         outer.append(sep2)
 
-        cancel_lbl = "Cancel Alarm" if status == "scheduled" else "Skip"
-        cancel_btn = Gtk.Button(label=cancel_lbl)
+        cancel_btn = Gtk.Button(label="Cancel Alarm" if status == "scheduled" else "Skip")
         cancel_btn.add_css_class("destructive-action")
         cancel_btn.set_valign(Gtk.Align.CENTER)
-        cancel_btn.set_tooltip_text("Cancel and suppress this alarm for this event occurrence")
+        cancel_btn.set_tooltip_text("Cancel and suppress — moves to History where you can re-enable it")
         outer.append(cancel_btn)
 
         def on_action(_btn, ev=event, s=status, rec=record):
@@ -212,42 +220,14 @@ def build_event_row(event: CalendarEvent, status: str, refresh_cb) -> Gtk.ListBo
             if s == "scheduled" and rec:
                 scheduler.cancel_alarm(rec["systemd_unit_name"])
                 db.remove_alarm(ev.event_id)
-            db.log_action(ev.event_id, "cancelled")
+            db.log_action(ev.event_id, "cancelled", start_dt=ev.start_dt, title=ev.title)
             refresh_cb()
 
         action_btn.connect("clicked", on_action)
         cancel_btn.connect("clicked", on_cancel)
 
-    elif status == "suppressed":
-        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-        sep.set_margin_top(4)
-        sep.set_margin_bottom(4)
-        outer.append(sep)
-
-        reenable_btn = Gtk.Button(label="Re-enable")
-        reenable_btn.set_valign(Gtk.Align.CENTER)
-        reenable_btn.set_tooltip_text(
-            "Remove cancellation — daemon will reschedule on its next poll"
-        )
-
-        def on_reenable(_btn, ev=event):
-            db.unsuppress(ev.event_id)
-            refresh_cb()
-
-        reenable_btn.connect("clicked", on_reenable)
-        outer.append(reenable_btn)
-
     row.set_child(outer)
     return row
-
-
-# ── List population ───────────────────────────────────────────────────────────
-
-def _clear(listbox: Gtk.ListBox) -> None:
-    row = listbox.get_row_at_index(0)
-    while row is not None:
-        listbox.remove(row)
-        row = listbox.get_row_at_index(0)
 
 
 def populate_events(listbox: Gtk.ListBox, lookahead_minutes: int, refresh_cb) -> None:
@@ -255,27 +235,39 @@ def populate_events(listbox: Gtk.ListBox, lookahead_minutes: int, refresh_cb) ->
     try:
         events = calendar_client.get_upcoming_events(lookahead_minutes=lookahead_minutes)
     except Exception as e:
-        err = Gtk.Label(label=f"Error fetching calendar: {e}")
-        err.set_margin_top(48)
-        err.set_opacity(0.6)
-        listbox.append(err)
+        listbox.append(_placeholder(f"Error fetching calendar: {e}"))
         return
 
-    if not events:
-        placeholder = Gtk.Label(label="No events in this range.")
-        placeholder.set_margin_top(48)
-        placeholder.set_opacity(0.5)
-        listbox.append(placeholder)
+    visible = [e for e in events if _event_status(e) != "suppressed"]
+
+    if not visible:
+        listbox.append(_placeholder("No events in this range."))
         return
 
-    for event in events:
+    for event in visible:
         listbox.append(build_event_row(event, _event_status(event), refresh_cb))
 
 
-def populate_history(listbox: Gtk.ListBox) -> None:
+# ── History tab ───────────────────────────────────────────────────────────────
+
+def populate_history(listbox: Gtk.ListBox, refresh_cb) -> None:
     _clear(listbox)
 
-    title_map = {r["event_id"]: r["title"] for r in db.get_all_scheduled()}
+    now = datetime.now(timezone.utc)
+
+    # Build title map: today's calendar events (including past) + scheduled_alarms
+    today_midnight = datetime.now().astimezone().replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    try:
+        todays_events = calendar_client.get_upcoming_events(
+            lookahead_minutes=24 * 60,
+            time_min=today_midnight,
+        )
+        title_map = {e.event_id: e.title for e in todays_events}
+    except Exception:
+        title_map = {}
+    title_map.update({r["event_id"]: r["title"] for r in db.get_all_scheduled()})
 
     with sqlite3.connect(config.STATE_DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
@@ -285,10 +277,7 @@ def populate_history(listbox: Gtk.ListBox) -> None:
         history = [dict(r) for r in rows]
 
     if not history:
-        placeholder = Gtk.Label(label="No alarm history yet.")
-        placeholder.set_margin_top(48)
-        placeholder.set_opacity(0.5)
-        listbox.append(placeholder)
+        listbox.append(_placeholder("No alarm history yet."))
         return
 
     for entry in history:
@@ -304,10 +293,17 @@ def populate_history(listbox: Gtk.ListBox) -> None:
         label_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         label_box.set_hexpand(True)
 
-        title = title_map.get(entry["event_id"], entry["event_id"])
+        stored_title = entry.get("title")
+        # Discard stored value if it looks like a raw event_id (no spaces, >30 chars)
+        if stored_title and " " not in stored_title and len(stored_title) > 30:
+            stored_title = None
+        title = stored_title or title_map.get(entry["event_id"]) or "Unknown Event"
+
         title_lbl = Gtk.Label()
         title_lbl.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
         title_lbl.set_xalign(0)
+        title_lbl.set_ellipsize(3)
+        title_lbl.set_max_width_chars(60)
         label_box.append(title_lbl)
 
         actioned = datetime.fromisoformat(entry["actioned_at"]).astimezone()
@@ -319,9 +315,29 @@ def populate_history(listbox: Gtk.ListBox) -> None:
         )
         detail_lbl.set_xalign(0)
         detail_lbl.set_opacity(0.6)
+        detail_lbl.set_ellipsize(3)
+        detail_lbl.set_max_width_chars(60)
         label_box.append(detail_lbl)
 
         box.append(label_box)
+
+        # Re-enable button for cancelled events whose start_dt is still in the future
+        if entry["action"] == "cancelled" and entry.get("start_dt"):
+            event_start = datetime.fromisoformat(entry["start_dt"])
+            if event_start > now:
+                reenable_btn = Gtk.Button(label="Re-enable")
+                reenable_btn.set_valign(Gtk.Align.CENTER)
+                reenable_btn.set_tooltip_text(
+                    "Remove cancellation — daemon will reschedule on its next poll"
+                )
+
+                def on_reenable(_btn, eid=entry["event_id"]):
+                    db.unsuppress(eid)
+                    refresh_cb()
+
+                reenable_btn.connect("clicked", on_reenable)
+                box.append(reenable_btn)
+
         hist_row.set_child(box)
         listbox.append(hist_row)
 
@@ -340,7 +356,6 @@ def on_activate(app):
 
     header = Gtk.HeaderBar()
 
-    # Range dropdown (left side)
     range_strings = Gtk.StringList()
     for label, _ in RANGES:
         range_strings.append(label)
@@ -349,7 +364,6 @@ def on_activate(app):
     range_drop.set_tooltip_text("Time range for events")
     header.pack_start(range_drop)
 
-    # Theme toggle (right side)
     theme_btn = Gtk.Button(label="Light Mode" if is_dark[0] else "Dark Mode")
     theme_btn.set_tooltip_text("Toggle between dark and light mode")
 
@@ -361,7 +375,6 @@ def on_activate(app):
     theme_btn.connect("clicked", on_toggle_theme)
     header.pack_end(theme_btn)
 
-    # Refresh button (right side)
     refresh_btn = Gtk.Button(label="Refresh")
     refresh_btn.set_tooltip_text("Reload calendar and database")
     header.pack_end(refresh_btn)
@@ -381,6 +394,8 @@ def on_activate(app):
     events_scroll = Gtk.ScrolledWindow()
     events_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     events_scroll.set_vexpand(True)
+    events_scroll.set_propagate_natural_height(False)
+    events_scroll.set_propagate_natural_width(False)
     events_scroll.set_child(events_listbox)
 
     history_listbox = Gtk.ListBox()
@@ -389,6 +404,8 @@ def on_activate(app):
     history_scroll = Gtk.ScrolledWindow()
     history_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     history_scroll.set_vexpand(True)
+    history_scroll.set_propagate_natural_height(False)
+    history_scroll.set_propagate_natural_width(False)
     history_scroll.set_child(history_listbox)
 
     notebook.append_page(events_scroll, Gtk.Label(label="Events"))
@@ -399,7 +416,7 @@ def on_activate(app):
             idx = range_drop.get_selected()
             lookahead = RANGES[idx][1]()
             populate_events(events_listbox, lookahead, refresh)
-            populate_history(history_listbox)
+            populate_history(history_listbox, refresh)
         except Exception:
             import traceback
             traceback.print_exc()
@@ -412,6 +429,8 @@ def on_activate(app):
 
 
 def main():
+    GLib.set_prgname("calendar-alarm-manager")
+    GLib.set_application_name("Calendar Alarm Manager")
     app = Gtk.Application(application_id="com.example.CalendarAlarmManager")
     app.connect("activate", on_activate)
     app.run([])

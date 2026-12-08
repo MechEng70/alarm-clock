@@ -92,14 +92,14 @@ def on_activate(app, args):
 
     def on_dismiss(button):
         stop_sound()
-        db.log_action(args.event_id, "dismissed")
+        db.log_action(args.event_id, "dismissed", title=args.title)
         app.quit()
 
     def on_snooze(button):
         selected = snooze_dropdown.get_selected()
         minutes = config.SNOOZE_OPTIONS_MINUTES[selected]
         stop_sound()
-        db.log_action(args.event_id, "snoozed", snooze_minutes=minutes)
+        db.log_action(args.event_id, "snoozed", snooze_minutes=minutes, title=args.title)
         fire_dt = datetime.now(timezone.utc) + timedelta(minutes=minutes)
         local_str = fire_dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
         subprocess.Popen([

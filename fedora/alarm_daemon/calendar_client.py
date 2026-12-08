@@ -49,10 +49,14 @@ class CalendarClient:
 
         return build("calendar", "v3", credentials=creds)
 
-    def get_upcoming_events(self, lookahead_minutes: int = 120) -> list[CalendarEvent]:
-        now = datetime.now(timezone.utc)
-        time_min = now.isoformat()
-        time_max = (now + timedelta(minutes=lookahead_minutes)).isoformat()
+    def get_upcoming_events(
+        self,
+        lookahead_minutes: int = 120,
+        time_min: datetime = None,
+    ) -> list[CalendarEvent]:
+        base = time_min if time_min is not None else datetime.now(timezone.utc)
+        time_min = base.isoformat()
+        time_max = (base + timedelta(minutes=lookahead_minutes)).isoformat()
 
         events: list[CalendarEvent] = []
 
